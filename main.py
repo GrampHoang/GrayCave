@@ -20,18 +20,25 @@ CONVERTER = MarkdownConverter(heading_style="ATX", bullets="-", keep_inline_imag
 CHUNK_BYTES = 4000
 
 
-def iter_zendesk_articles(since):
-    url = f"{FEED}&per_page={25 if since else 100}"
-    while url:
-        with urlopen(url, timeout=60) as response:
-            page = json.load(response)
+# Read one page and its feed-wide article count.
+def read_zendesk_page(url):
+    with urlopen(url, timeout=60) as response:
+        return json.load(response)
+
+
+# Page newest-first until articles predate the checkpoint.
+def iter_zendesk_articles(page, since):
+    while True:
         for article in page["articles"]:
             if since is not None and datetime.fromisoformat(article["updated_at"]) < since:
                 return
             yield article
-        url = page["next_page"]
+        if not page["next_page"]:
+            return
+        page = read_zendesk_page(page["next_page"])
 
 
+# Strip page clutter and convert HTML to Markdown.
 def render_article_body(article):
     soup = BeautifulSoup(article["body"], "html.parser")
     for element in soup.select("nav, [role=navigation], script, style, .advertisement"):
@@ -39,6 +46,7 @@ def render_article_body(article):
     return CONVERTER.convert_soup(soup).strip().encode("utf-8")
 
 
+# Split by paragraph when possible; repeat the citation.
 def article_chunks(header, body):
     # UTF-8 byte count upper-bounds byte-pair tokens, including the repeated citation.
     room = CHUNK_BYTES - len(header) - 1
@@ -60,6 +68,7 @@ def article_chunks(header, body):
         start = end
 
 
+# Group uploaded files by Zendesk article ID.
 def indexed_articles(files, store_id):
     remote = defaultdict(list)
     for file in files.list(vector_store_id=store_id):
@@ -69,19 +78,21 @@ def indexed_articles(files, store_id):
     return remote
 
 
-def sync_articles(client, store_id, output, articles):
+# Reuse matching chunks; replace outdated ones.
+def sync_articles(client, store_id, output, since):
     files = client.vector_stores.files
     remote = None
     counts = dict(added=0, updated=0, skipped=0, files_indexed=0, chunks_indexed=0)
     output.mkdir(exist_ok=True)
     seen = set()
-    for article in articles:
-        if article["draft"] or not article["body"]:
-            continue
+    first_page = read_zendesk_page(f"{FEED}&per_page={25 if since else 100}")
+    for article in iter_zendesk_articles(first_page, since):
         aid = str(article["id"])
         if aid in seen:
             continue
         seen.add(aid)
+        if article["draft"] or not article["body"]:
+            continue
         body = render_article_body(article)
         if not body:
             continue
@@ -138,9 +149,13 @@ def sync_articles(client, store_id, output, articles):
             counts["skipped"] += 1
         counts["files_indexed"] += int(uploads > 0)
         counts["chunks_indexed"] += uploads
+    if since is not None:
+        # Count older articles without fetching the remaining pages.
+        counts["skipped"] += max(0, first_page["count"] - len(seen))
     return counts
 
 
+# Save the checkpoint only after a successful sync.
 def main():
     env_file = ROOT / ".env"
     load_dotenv(env_file)
@@ -159,7 +174,7 @@ def main():
         since = datetime.fromisoformat(metadata[CHECKPOINT_KEY]) if CHECKPOINT_KEY in metadata else None
         # Save the start (not the finish) so edits during this run are checked next time.
         started = datetime.now(UTC).replace(microsecond=0).isoformat()
-        counts = sync_articles(client, store.id, ROOT / "articles", iter_zendesk_articles(since))
+        counts = sync_articles(client, store.id, ROOT / "articles", since)
         client.vector_stores.update(store.id, metadata={**metadata, CHECKPOINT_KEY: started})
         print(json.dumps({"store": store.id, "since": since.isoformat() if since else None, **counts}), flush=True)
 

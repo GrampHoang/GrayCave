@@ -15,7 +15,7 @@
 - **Chunking:** split at paragraph boundaries where possible; repeat the title and URL per part. Each part fits in 4,000 UTF-8 bytes (4,096-token indexing window, no overlap).
 - **First run:** scan the full feed. Matching articles already in the store are reused; only missing or changed content is uploaded.
 - **Daily runs:** scan newest-first and stop at the first article older than the checkpoint. The store saves the run’s UTC start time only after success, so a failed run can be retried.
-- **Counts:** `added`, `updated`, and `skipped` count articles checked this run, not the whole store. `skipped` means the Markdown hash matched. The final JSON also counts files and chunks indexed.
+- **Counts:** `added` and `updated` count new and replaced articles. `skipped` includes matching hashes and articles older than the checkpoint, using Zendesk’s feed total without re-fetching them. An unchanged 399-article feed reports 399 skipped and zero uploads.
 
 ## Daily job (GitHub Actions)
 
