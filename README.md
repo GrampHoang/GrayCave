@@ -13,8 +13,9 @@
 
 - **Source:** Zendesk article bodies → `articles/<id>.md`, with headings, links, fenced code, and an `Article URL:` for citations.
 - **Chunking:** split at paragraph boundaries where possible; repeat the title and URL per part. Each part fits in 4,000 UTF-8 bytes (4,096-token indexing window, no overlap).
-- **Delta:** compare each article’s ID and Markdown SHA-256 with the store. New → `added`; changed → `updated` after replacement; unchanged → `skipped` without uploading.
-- **Counts:** the final JSON reports articles added, updated and skipped, plus source files and chunks indexed.
+- **First run:** scan the full feed. Matching articles already in the store are reused; only missing or changed content is uploaded.
+- **Daily runs:** scan newest-first and stop at the first article older than the checkpoint. The store saves the run’s UTC start time only after success, so a failed run can be retried.
+- **Counts:** `added`, `updated`, and `skipped` count articles checked this run, not the whole store. `skipped` means the Markdown hash matched. The final JSON also counts files and chunks indexed.
 
 ## Daily job (GitHub Actions)
 

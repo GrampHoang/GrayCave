@@ -2,6 +2,7 @@ import json
 import os
 import sys
 from collections import defaultdict
+from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
 from urllib.error import URLError
@@ -13,17 +14,21 @@ from markdownify import MarkdownConverter
 from openai import APIConnectionError, APIStatusError, OpenAI
 
 ROOT = Path(__file__).resolve().parent
-FEED = "https://support.optisigns.com/api/v2/help_center/en-us/articles.json?per_page=100"
+FEED = "https://support.optisigns.com/api/v2/help_center/en-us/articles.json?sort_by=updated_at&sort_order=desc"
+CHECKPOINT_KEY = "zendesk_en_us_synced_at"
 CONVERTER = MarkdownConverter(heading_style="ATX", bullets="-", keep_inline_images_in=["td", "th"])
 CHUNK_BYTES = 4000
 
 
-def iter_zendesk_articles():
-    url = FEED
+def iter_zendesk_articles(since):
+    url = f"{FEED}&per_page={25 if since else 100}"
     while url:
         with urlopen(url, timeout=60) as response:
             page = json.load(response)
-        yield from page["articles"]
+        for article in page["articles"]:
+            if since is not None and datetime.fromisoformat(article["updated_at"]) < since:
+                return
+            yield article
         url = page["next_page"]
 
 
@@ -55,14 +60,18 @@ def article_chunks(header, body):
         start = end
 
 
-def sync_articles(client, store_id, output, articles):
-    files = client.vector_stores.files
+def indexed_articles(files, store_id):
     remote = defaultdict(list)
     for file in files.list(vector_store_id=store_id):
         attrs = file.attributes or {}
         if "article_id" in attrs and "sha256" in attrs:
             remote[attrs["article_id"]].append(file)
+    return remote
 
+
+def sync_articles(client, store_id, output, articles):
+    files = client.vector_stores.files
+    remote = None
     counts = dict(added=0, updated=0, skipped=0, files_indexed=0, chunks_indexed=0)
     output.mkdir(exist_ok=True)
     seen = set()
@@ -83,6 +92,8 @@ def sync_articles(client, store_id, output, articles):
         if not path.exists() or path.read_bytes() != markdown:
             path.write_bytes(markdown)
 
+        if remote is None:
+            remote = indexed_articles(files, store_id)
         old = remote[aid]
         current = {}
         for file in old:
@@ -137,12 +148,20 @@ def main():
         sys.exit("Set OPENAI_API_KEY in .env or the environment.")
     with OpenAI() as client:
         store_id = os.getenv("OPENAI_VECTOR_STORE_ID")
-        if not store_id:
-            store_id = client.vector_stores.create(name="OptiBot support articles").id
-            set_key(env_file, "OPENAI_VECTOR_STORE_ID", store_id, quote_mode="never")
-            print(f"Created store: {store_id}", flush=True)
-        counts = sync_articles(client, store_id, ROOT / "articles", iter_zendesk_articles())
-        print(json.dumps({"store": store_id, **counts}), flush=True)
+        if store_id:
+            store = client.vector_stores.retrieve(store_id)
+        else:
+            store = client.vector_stores.create(name="OptiBot support articles")
+            set_key(env_file, "OPENAI_VECTOR_STORE_ID", store.id, quote_mode="never")
+            print(f"Created store: {store.id}", flush=True)
+
+        metadata = store.metadata or {}
+        since = datetime.fromisoformat(metadata[CHECKPOINT_KEY]) if CHECKPOINT_KEY in metadata else None
+        # Save the start (not the finish) so edits during this run are checked next time.
+        started = datetime.now(UTC).replace(microsecond=0).isoformat()
+        counts = sync_articles(client, store.id, ROOT / "articles", iter_zendesk_articles(since))
+        client.vector_stores.update(store.id, metadata={**metadata, CHECKPOINT_KEY: started})
+        print(json.dumps({"store": store.id, "since": since.isoformat() if since else None, **counts}), flush=True)
 
 
 if __name__ == "__main__":
