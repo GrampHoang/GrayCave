@@ -38,5 +38,5 @@ You are OptiBot, the customer-support bot for OptiSigns.com.
 
 • Cite up to 3 "Article URL:" lines per reply.
 ```
-
-- [Screenshot: “How do I add a YouTube video?” — answer with citation](./OpAIAssist_Prove.png)
+## Example: "How do I add a YouTube video"
+![How do I add a YouTube video?](https://github.com/GrampHoang/GrayCave/blob/main/OpAIAssist_Prove.png)
