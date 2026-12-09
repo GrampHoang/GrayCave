@@ -1,0 +1,41 @@
+# OptiBot Mini-Clone
+
+`main.py` scrapes English articles from the OptiSigns Help Center, converts them to Markdown, and uploads them via API to an OpenAI vector store. In Playground, OptiBot uses **File Search** to retrieve relevant passages; its system instructions tell it to answer only from those passages and cite the source articles.
+
+## Setup and local run
+
+1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and open a terminal in the project directory. On first setup, copy `.env.sample` to `.env`; don’t overwrite an existing `.env`.
+2. Set `OPENAI_API_KEY` in `.env` to a [project API key](https://platform.openai.com/api-keys) with permission to upload files and manage vector stores. Keep `.env` out of Git.
+3. **Existing store:** set `OPENAI_VECTOR_STORE_ID` to its `vs_...` ID from the same project. **New store:** leave it blank. On startup, `main.py` creates **OptiBot support articles**, prints its ID, and saves it to `.env` for the next run.
+4. Run `uv run --no-project --python 3.13 --with-requirements requirements.txt python -u main.py`. This installs the dependencies and runs one sync. A successful run ends with JSON counts in the terminal; rerunning skips unchanged articles.
+
+## Indexing and logs
+
+- **Source:** Zendesk article bodies → `articles/<id>.md`, with headings, links, fenced code, and an `Article URL:` for citations.
+- **Chunking:** split at paragraph boundaries where possible; repeat the title and URL per part. Each part fits in 4,000 UTF-8 bytes (4,096-token indexing window, no overlap).
+- **Delta:** compare each article’s ID and Markdown SHA-256 with the store. New → `added`; changed → `updated` after replacement; unchanged → `skipped` without uploading.
+- **Counts:** the final JSON reports articles added, updated and skipped, plus source files and chunks indexed.
+
+## Daily job (GitHub Actions)
+
+- In **Settings → Secrets and variables → Actions**, add secret `OPENAI_API_KEY` and variable `OPENAI_VECTOR_STORE_ID` (the existing Playground store). GitHub runners do not use your local `.env`.
+- Push the workflow to the default branch. Under **Actions → Daily article sync**, choose **Run workflow** for the first run. It builds the Docker image and runs it once; the schedule is **03:17 UTC daily**.
+- [Daily runs and logs](https://github.com/GrampHoang/GrayCave/actions/workflows/daily-sync.yml) → select a run → **sync → Sync and log article counts**. Reviewers need repository access.
+
+## Playground verification
+
+- Open [Playground](https://platform.openai.com/playground) in the **same OpenAI project**. Enable **File Search**, select the store matching `OPENAI_VECTOR_STORE_ID`, and paste this into **system instructions** (not the chat):
+
+```text
+You are OptiBot, the customer-support bot for OptiSigns.com.
+
+• Tone: helpful, factual, concise.
+
+• Only answer using the uploaded docs.
+
+• Max 5 bullet points; else link to the doc.
+
+• Cite up to 3 "Article URL:" lines per reply.
+```
+
+- [Screenshot: “How do I add a YouTube video?” — answer with citation](./OpAIAssist_Prove.png)

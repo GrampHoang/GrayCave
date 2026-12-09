@@ -1,0 +1,8 @@
+.venv/
+.github/modernize/
+__pycache__/
+articles/
+.env
+*.docx
+*.log
+*.ps1
