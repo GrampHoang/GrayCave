@@ -22,10 +22,33 @@ jobs:
       - name: Build scraper
         run: docker build -t article-sync .
       - name: Sync and log article counts
+        shell: bash
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENAI_VECTOR_STORE_ID: ${{ vars.OPENAI_VECTOR_STORE_ID }}
         run: |
           : "${OPENAI_API_KEY:?Set the OPENAI_API_KEY repository secret}"
           : "${OPENAI_VECTOR_STORE_ID:?Set the OPENAI_VECTOR_STORE_ID repository variable}"
-          docker run --rm --env OPENAI_API_KEY --env OPENAI_VECTOR_STORE_ID article-sync
+          docker run --rm --env OPENAI_API_KEY --env OPENAI_VECTOR_STORE_ID article-sync | tee "$RUNNER_TEMP/sync.log"
+      - name: Publish public run log
+        if: ${{ always() }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GIST_TOKEN }}
+          SYNC_STATUS: ${{ job.status }}
+        run: |
+          : "${GH_TOKEN:?Set the GIST_TOKEN repository secret with Gist write access}"
+          cd "$RUNNER_TEMP"
+          touch sync.log
+          counts='{}'
+          if [[ "$SYNC_STATUS" == success ]]; then
+            counts=$(tail -n 1 sync.log | jq -ce '{added, updated, skipped, files_indexed, chunks_indexed} | select(all(.[]; type == "number" and . >= 0 and floor == .))')
+            test -n "$counts"
+          fi
+          jq -n --argjson counts "$counts" --argjson run "$GITHUB_RUN_ID" --arg status "$SYNC_STATUS" \
+            --arg utc "$(date -u +%FT%TZ)" '{run_id:$run, completed_at_utc:$utc, status:$status} + $counts' > last-run.json
+          printf 'run=%s status=%s\n' "$GITHUB_RUN_ID" "$SYNC_STATUS" > public.log
+          sed -nE 's/^(indexed article=[0-9]+ part=[0-9]+) file=[^[:space:]]+$/\1/p' sync.log >> public.log
+          jq -n --rawfile summary last-run.json --rawfile log public.log \
+            '{description:"GrayCave daily sync",files:{"last-run.json":{content:$summary},"sync.log":{content:$log}}}' |
+            gh api --method PATCH gists/b5798dd19433f19359826846f6968ba4 --input - --silent
