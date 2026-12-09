@@ -22,8 +22,8 @@
 - In **Settings → Secrets and variables → Actions**, add secret `OPENAI_API_KEY` and variable `OPENAI_VECTOR_STORE_ID` (the existing Playground store). GitHub runners do not use your local `.env`.
 - Add the Gist owner’s `GIST_TOKEN` as an Actions secret (Gist write permission only). The workflow uses it to update the same unlisted Gist after each run.
 - Push the workflow to the default branch. Under **Actions → Daily article sync**, choose **Run workflow** for the first run. It builds the Docker image and runs it once; the schedule is **03:17 UTC daily**.
-- [Daily runs and logs](https://github.com/GrampHoang/GrayCave/actions/workflows/daily-sync.yml) → select a run → **sync → Sync and log article counts**. Reviewers need repository access.
-- [Public daily run log and counts](https://gist.github.com/GrampHoang/b5798dd19433f19359826846f6968ba4): no sign-in required. Open **Revisions** for previous runs. Only run status, time, counts, and article/part numbers are shared.
+- [Daily runs and logs](https://github.com/GrampHoang/GrayCave/actions/workflows/daily-sync.yml)
+- [Public daily run log and counts](https://gist.github.com/GrampHoang/b5798dd19433f19359826846f6968ba4). Gist is a temporary solution for this test (easy to setup and also belong to Github), it's not a great for actual logging purpose with easily readable timeline/history.
 
 ## Playground verification
 
