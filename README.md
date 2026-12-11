@@ -21,7 +21,9 @@
 
 - In **Settings → Secrets and variables → Actions**, add secret `OPENAI_API_KEY` and variable `OPENAI_VECTOR_STORE_ID` (the existing Playground store). GitHub runners do not use your local `.env`.
 - Add the Gist owner’s `GIST_TOKEN` as an Actions secret (Gist write permission only). The workflow uses it to update the same unlisted Gist after each run.
-- The workflow builds the Docker image and runs one sync. To verify the timer, it is temporarily scheduled **every 5 minutes**. Restore **03:17 UTC daily** after a run appears with the `schedule` event.
+- **Timer:** in [cron-job.org](https://console.cron-job.org/jobs), create one enabled job for **03:17 UTC daily** (`17 3 * * *`, timezone `UTC`). Set **POST** to `https://api.github.com/repos/GrampHoang/GrayCave/actions/workflows/daily-sync.yml/dispatches` with body `{"ref":"main"}`.
+- **Headers:** `Content-Type: application/json` and `Authorization: Bearer <token>`. Use a [fine-grained GitHub token](https://github.com/settings/personal-access-tokens/new) limited to **GrayCave → Actions: Read and write**. Renew it before expiry; cron-job.org does not need the OpenAI or Gist key.
+- **Verify:** a successful timer request means GitHub accepted the dispatch. Check the resulting `workflow_dispatch` run and match its run ID to the public log below.
 - [Daily runs and logs](https://github.com/GrampHoang/GrayCave/actions/workflows/daily-sync.yml)
 - [Public daily run log and counts](https://gist.github.com/GrampHoang/b5798dd19433f19359826846f6968ba4). Gist is a temporary solution for this test (easy to setup and also belong to Github), it's not a great for actual logging purpose with easily readable timeline/history.
 
